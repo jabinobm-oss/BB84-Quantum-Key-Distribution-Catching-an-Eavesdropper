@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BB84 Quantum Key Distribution Simulator</title>
+<style>
+:root{font-family:system-ui,Arial,sans-serif;color:#172033;background:#f4f7fb}
+body{margin:0;padding:28px 16px}.wrap{max-width:900px;margin:auto}
+h1{margin-bottom:6px}.muted{color:#64748b}.panel{background:white;border:1px solid #e2e8f0;border-radius:14px;padding:20px;margin:18px 0;box-shadow:0 4px 18px #0f172a0a}
+.controls{display:flex;gap:16px;flex-wrap:wrap;align-items:end}.field{display:grid;gap:6px}
+input,select,button{font:inherit;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px}
+button{background:#2457d6;color:white;border:0;font-weight:650;cursor:pointer}button:hover{background:#1d46ad}
+.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}
+.stat{background:#f8fafc;border-radius:10px;padding:14px}.stat strong{display:block;font-size:1.5rem;margin-top:4px}
+.good{color:#15803d}.bad{color:#b91c1c}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0f172a;color:#e2e8f0;padding:14px;border-radius:10px}
+small{color:#64748b}
+</style></head>
+<body><main class="wrap">
+<h1>BB84 Quantum Key Distribution</h1>
+<p class="muted">A browser-based educational simulation of Alice, Bob, and an optional intercept-resend eavesdropper.</p>
+<section class="panel">
+<div class="controls">
+<label class="field">Number of qubits <input id="n" type="number" min="100" max="100000" step="100" value="2000"></label>
+<label class="field">Eve intercepts <select id="eve"><option value="0">0% (No Eve)</option><option value=".25">25%</option><option value=".5">50%</option><option value=".75">75%</option><option value="1">100%</option></select></label>
+<label class="field">Channel noise <select id="noise"><option value="0">None</option><option value=".01">1%</option><option value=".02" selected>2%</option><option value=".05">5%</option></select></label>
+<button id="run">Run simulation</button>
+</div>
+</section>
+<section class="panel">
+<h2>Results</h2>
+<div class="results">
+<div class="stat">Sifted bits<strong id="sifted">—</strong></div>
+<div class="stat">Test bits<strong id="tested">—</strong></div>
+<div class="stat">QBER<strong id="qber">—</strong></div>
+<div class="stat">Decision<strong id="decision">—</strong></div>
+</div>
+<p id="explain" class="muted">Run the simulation to see the result.</p>
+</section>
+<section class="panel">
+<h2>How it works</h2>
+<ol><li>Alice randomly chooses a bit and a Z or X basis for each qubit.</li><li>Eve may intercept selected qubits, measure in a random basis, and resend.</li><li>Bob measures each qubit in a random basis.</li><li>Alice and Bob keep positions where their bases match (sifting).</li><li>They reveal half of the sifted bits to estimate the quantum bit error rate (QBER).</li></ol>
+<small>Educational model only. It is a classical probabilistic simulation, not a real quantum network or security certification.</small>
+</section>
+<section class="panel"><h2>One-time-pad demonstration</h2><p id="otp" class="muted">A sample encrypted/decrypted message will appear after a run.</p></section>
+</main>
+<script>
+function randomBit(){return Math.random()<0.5?0:1}
+function runBB84(n,pEve,pNoise){
+ const aBits=[],aBases=[],bBases=[],bBits=[];
+ for(let i=0;i<n;i++){aBits.push(randomBit());aBases.push(randomBit());bBases.push(randomBit())}
+ for(let i=0;i<n;i++){
+  let bit=aBits[i], basis=aBases[i];
+  if(Math.random()<pEve){const eveBasis=randomBit();if(eveBasis!==basis)bit=randomBit();basis=eveBasis;}
+  // A simple channel bit-flip approximation for the selected noise level.
+  if(Math.random()<pNoise)bit^=1;
+  // A wrong measurement basis yields a random result.
+  if(bBases[i]!==basis)bit=randomBit();
+  bBits.push(bit);
+ }
+ const positions=[];for(let i=0;i<n;i++)if(aBases[i]===bBases[i])positions.push(i);
+ const testCount=Math.floor(positions.length/2);
+ // Shuffle the sifted positions before selecting the test sample.
+ for(let i=positions.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[positions[i],positions[j]]=[positions[j],positions[i]]}
+ const test=positions.slice(0,testCount),secret=positions.slice(testCount);
+ let errors=0;for(const i of test)if(aBits[i]!==bBits[i])errors++;
+ const qber=testCount?errors/testCount:0;
+ return {sifted:positions.length,tested:testCount,qber,accepted:qber<=.11,
+  alice:secret.map(i=>aBits[i]),bob:secret.map(i=>bBits[i])};
+}
+function bytesToBits(s){const out=[];for(const ch of new TextEncoder().encode(s))for(let k=7;k>=0;k--)out.push((ch>>k)&1);return out}
+function bitsToText(bits){const bytes=[];for(let i=0;i+7<bits.length;i+=8){let v=0;for(let k=0;k<8;k++)v=(v<<1)|bits[i+k];bytes.push(v)}return new TextDecoder().decode(new Uint8Array(bytes))}
+document.getElementById('run').addEventListener('click',()=>{
+ const n=Math.max(100,Math.min(100000,Number(document.getElementById('n').value)||2000));
+ const pEve=Number(document.getElementById('eve').value),pNoise=Number(document.getElementById('noise').value);
+ const r=runBB84(n,pEve,pNoise);
+ document.getElementById('sifted').textContent=r.sifted;
+ document.getElementById('tested').textContent=r.tested;
+ document.getElementById('qber').textContent=(100*r.qber).toFixed(2)+'%';
+ const d=document.getElementById('decision');d.textContent=r.accepted?'ACCEPT':'ABORT';d.className='';d.classList.add(r.accepted?'good':'bad');
+ document.getElementById('explain').textContent=`Estimated QBER is ${(100*r.qber).toFixed(2)}%. The protocol ${r.accepted?'accepts':'aborts'} using the 11% demonstration threshold. ${r.alice.length} untested sifted bits remain.`;
+ const msg='HELLO QUANTUM',bits=bytesToBits(msg);
+ if(r.accepted&&r.alice.length>=bits.length){
+  const cipher=bits.map((b,i)=>b^r.alice[i]);
+  const decrypted=bitsToText(cipher.map((b,i)=>b^r.bob[i]));
+  const hex=Array.from({length:Math.ceil(cipher.length/8)},(_,j)=>{let v=0;for(let k=0;k<8;k++)v=(v<<1)|(cipher[j*8+k]||0);return v.toString(16).padStart(2,'0')}).join('');
+  document.getElementById('otp').textContent=`Message: ${msg} | Ciphertext (hex): ${hex} | Decrypted: ${decrypted}`;
+ }else document.getElementById('otp').textContent='No OTP demo: protocol aborted or not enough remaining key bits.';
+});
+</script></body></html>
